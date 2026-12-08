@@ -1,91 +1,77 @@
 # Termux Nexus FM
 
-File manager berbasis terminal untuk Termux di Android.
+File manager terminal untuk Android menggunakan Termux dan Python.
 
 ## Fitur
-
-- Navigasi file dan folder menggunakan keyboard.
-- Mode penyimpanan Termux dan Android terpisah.
-- Salin, potong, tempel, dan pindahkan file atau folder.
-- Hapus file dan folder.
-- Membuat file dan folder baru.
-- Membuka, mengedit, dan menjalankan file.
-- Memilih beberapa file sekaligus.
-- Integrasi launcher VIAR.
+- Navigasi file dan folder
+- Mode penyimpanan Termux dan Android terpisah
+- Salin, potong, tempel, pindah, dan hapus
+- Membuat file dan folder
+- Membuka, mengedit, dan menjalankan file
+- Pemilihan banyak file
+- Integrasi launcher VIAR
 
 ## Persyaratan
+- Android
+- Termux
+- Python 3
+- Git
 
-- Android.
-- Termux.
-- Python 3.
-- Git.
-- Akses ke repository GitHub ini.
+## Instalasi Baru
 
-## Instalasi
-
-### 1. Instal dependensi
-
-Buka Termux, lalu jalankan:
+Jalankan semua perintah berikut di Termux:
 
     pkg update
-    pkg install python git openssh -y
-
-### 2. Siapkan akses GitHub
-
-Repository ini bersifat private. Akun GitHub kamu harus memiliki akses ke repository.
-
-Pastikan autentikasi SSH GitHub sudah dikonfigurasi dan berfungsi:
-
-    ssh -T git@github.com
-
-Jika berhasil, GitHub akan menampilkan pesan autentikasi berhasil.
-
-### 3. Unduh repository
-
-Jalankan:
-
-    git clone git@github.com:rifkicrashe/termux-nexus-fm.git
+    pkg install python git -y
+    git clone https://github.com/rifkicrashe/termux-nexus-fm.git
     cd termux-nexus-fm
-
-Jika folder repository sudah ada, masuk ke folder tersebut dan jalankan:
-
-    git pull
-
-### 4. Jalankan Nexus FM
-
     python fm.py
 
-## Penyimpanan
+Repository ini harus berstatus **Public** agar bisa diunduh tanpa akses khusus.
 
-- Termux: direktori HOME pengguna.
-- Android: /storage/emulated/0
-- Kedua lokasi penyimpanan dikelola dalam mode terpisah.
+## Izin Penyimpanan Android
 
-Untuk menggunakan penyimpanan Android, berikan izin penyimpanan kepada Termux jika diperlukan.
+Jika ingin mengakses penyimpanan Android, jalankan:
+
+    termux-setup-storage
+
+Izinkan permintaan akses penyimpanan yang muncul di Android.
+
+Lokasi penyimpanan Android yang digunakan:
+`/storage/emulated/0`
+
+## Menjalankan Kembali
+
+Masuk ke folder proyek:
+
+    cd ~/termux-nexus-fm
+    python fm.py
 
 ## Memperbarui
-
-Masuk ke folder repository:
 
     cd ~/termux-nexus-fm
     git pull
     python fm.py
 
-Jika repository berada di lokasi lain, sesuaikan path foldernya.
+## Lokasi Penyimpanan
+
+- Termux: direktori `$HOME`
+- Android: `/storage/emulated/0`
+- Kedua lokasi dikelola dalam mode terpisah.
 
 ## Troubleshooting
 
-### Python tidak ditemukan
+### Python atau Git belum tersedia
 
-    pkg install python -y
+    pkg install python git -y
 
-### Git tidak ditemukan
+### Repository tidak bisa diunduh
 
-    pkg install git -y
+Pastikan koneksi internet aktif dan repository GitHub berstatus Public.
 
-### Akses repository ditolak
+### Akses penyimpanan Android gagal
 
-Pastikan akun GitHub memiliki izin ke repository private dan SSH sudah dikonfigurasi dengan benar.
+Jalankan `termux-setup-storage`, lalu berikan izin yang diminta.
 
 ## Lisensi
 
