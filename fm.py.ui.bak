@@ -1,0 +1,368 @@
+#!/data/data/com.termux/files/usr/bin/python
+import os
+import sys
+import shutil
+import curses
+import subprocess
+from pathlib import Path
+
+HOME = Path.home().resolve()
+ANDROID = Path("/storage/emulated/0")
+mode = "TERMUX"
+cwd = HOME
+selected = set()
+clipboard = []
+cut_mode = False
+index = 0
+top = 0
+message = "Nexus FM aman"
+
+def root():
+    return HOME if mode == "TERMUX" else ANDROID
+
+def inside(path, base=None):
+    try:
+        path = Path(path).resolve()
+        base = Path(base or root()).resolve()
+        path.relative_to(base)
+        return True
+    except (ValueError, OSError, RuntimeError):
+        return False
+
+def safe_path(path):
+    path = Path(path)
+    return inside(path) and not path.is_symlink()
+
+def items():
+    try:
+        if not inside(cwd):
+            return []
+        return sorted(
+            [p for p in cwd.iterdir() if inside(p) and not p.is_symlink()],
+            key=lambda p: (not p.is_dir(), p.name.lower())
+        )
+    except (OSError, PermissionError):
+        return []
+
+def ask(stdscr, prompt):
+    curses.curs_set(1)
+    h, w = stdscr.getmaxyx()
+    y = max(0, h - 2)
+    stdscr.move(y, 0)
+    stdscr.clrtoeol()
+    stdscr.addnstr(y, 0, prompt, max(1, w - 1))
+    curses.echo()
+    try:
+        value = stdscr.getstr(
+            y, min(len(prompt), w - 2), max(1, w - len(prompt) - 1)
+        ).decode(errors="replace").strip()
+    except (curses.error, UnicodeError):
+        value = ""
+    curses.noecho()
+    curses.curs_set(0)
+    return value
+
+def confirm(stdscr, prompt):
+    return ask(stdscr, prompt + " [y/ya]: ").lower() in ("y", "ya")
+
+def external(stdscr, command, folder=None):
+    curses.def_prog_mode()
+    curses.endwin()
+    try:
+        subprocess.run(command, cwd=str(folder or cwd))
+    except Exception as e:
+        print(f"\nError: {e}")
+        input("Enter untuk kembali...")
+    curses.reset_prog_mode()
+    stdscr.clear()
+    stdscr.refresh()
+
+def draw(stdscr, y, x, text, width, attr=0):
+    h, w = stdscr.getmaxyx()
+    if 0 <= y < h and 0 <= x < w:
+        try:
+            stdscr.addnstr(y, x, str(text), max(0, min(width, w-x-1)), attr)
+        except curses.error:
+            pass
+
+def main(stdscr):
+    global mode, cwd, selected, clipboard, cut_mode
+    global index, top, message
+
+    curses.curs_set(0)
+    curses.start_color()
+    curses.use_default_colors()
+    curses.init_pair(1, curses.COLOR_CYAN, -1)
+    curses.init_pair(2, curses.COLOR_BLACK, curses.COLOR_CYAN)
+    curses.init_pair(3, curses.COLOR_YELLOW, -1)
+    curses.init_pair(4, curses.COLOR_GREEN, -1)
+    curses.init_pair(5, curses.COLOR_MAGENTA, -1)
+
+    while True:
+        stdscr.erase()
+        h, w = stdscr.getmaxyx()
+
+        if h < 12 or w < 35:
+            draw(stdscr, 1, 1, "Perbesar terminal. q = keluar", w-2)
+            stdscr.refresh()
+            if stdscr.getch() == ord("q"):
+                return
+            continue
+
+        if not inside(cwd):
+            cwd = root()
+            selected.clear()
+
+        files = items()
+        index = max(0, min(index, max(0, len(files)-1)))
+        visible = h-9
+        top = max(0, min(top, max(0, len(files)-visible)))
+        if index < top:
+            top = index
+        if index >= top+visible:
+            top = index-visible+1
+
+        draw(stdscr, 0, 1, "◆ NEXUS FM", w-2,
+             curses.color_pair(1) | curses.A_BOLD)
+        draw(stdscr, 1, 1, f"RUANG: {mode}", 16,
+             curses.color_pair(5) | curses.A_BOLD)
+
+        path_text = str(cwd)
+        path_width = max(1, w-20)
+        if len(path_text) > path_width:
+            path_text = "…" + path_text[-(path_width-1):]
+        draw(stdscr, 1, 18, path_text, w-20, curses.A_BOLD)
+        draw(stdscr, 2, 1, "─"*(w-2), w-2, curses.color_pair(1))
+        draw(stdscr, 3, 1, f" ISI FOLDER · {len(files)} item", w-2,
+             curses.color_pair(1) | curses.A_BOLD)
+
+        for j, p in enumerate(files[top:top+visible]):
+            i = top+j
+            marked = str(p) in selected
+            icon = "▸" if p.is_dir() else "·"
+            name = ("● " if marked else "  ") + icon + " " + p.name
+            attr = (
+                curses.color_pair(2) | curses.A_BOLD if i == index
+                else curses.color_pair(1) if p.is_dir()
+                else curses.color_pair(4)
+            )
+            draw(stdscr, 4+j, 1, name, w-2, attr)
+
+        draw(stdscr, h-5, 1, "─"*(w-2), w-2, curses.color_pair(1))
+        draw(stdscr, h-4, 1,
+             f" {message} | Clipboard {len(clipboard)} "
+             f"{'CUT' if cut_mode else 'COPY'}",
+             w-2, curses.color_pair(3) | curses.A_BOLD)
+        draw(stdscr, h-3, 1,
+             "↑↓ Pilih Enter Buka Space Tandai 2 Ganti ruang",
+             w-2, curses.color_pair(1))
+        draw(stdscr, h-2, 1,
+             "c Copy x Cut v Paste e Edit r Run t Terminal",
+             w-2, curses.color_pair(1))
+        draw(stdscr, h-1, 1,
+             "n Folder f File d Hapus m Pindah a Semua q Keluar",
+             w-2, curses.color_pair(1))
+        stdscr.refresh()
+
+        key = stdscr.getch()
+        files = items()
+        current = files[index] if files and index < len(files) else None
+        targets = [Path(s) for s in selected] or (
+            [current] if current else []
+        )
+
+        try:
+            if key == ord("q"):
+                break
+
+            elif key == curses.KEY_UP:
+                index = max(0, index-1)
+
+            elif key == curses.KEY_DOWN:
+                index = min(max(0, len(files)-1), index+1)
+
+            elif key in (curses.KEY_LEFT, curses.KEY_BACKSPACE, 127, 8):
+                if selected:
+                    selected.clear()
+                    message = "Pilihan dibatalkan"
+                elif cwd != root():
+                    cwd = cwd.parent
+                    index = top = 0
+
+            elif key in (10, 13, curses.KEY_ENTER):
+                if current and safe_path(current):
+                    if current.is_dir():
+                        cwd = current
+                        index = top = 0
+                        selected.clear()
+                    elif current.is_file():
+                        external(stdscr, ["nano", str(current)])
+
+            elif key == ord("2"):
+                mode = "ANDROID" if mode == "TERMUX" else "TERMUX"
+                cwd = root()
+                index = top = 0
+                selected.clear()
+                message = f"Ruang aktif: {mode}"
+
+            elif key == ord("g"):
+                value = ask(stdscr, "Folder dalam ruang aktif: ")
+                if value:
+                    dest = Path(value).expanduser()
+                    if not dest.is_absolute():
+                        dest = cwd / dest
+                    if dest.is_dir() and inside(dest) and not dest.is_symlink():
+                        cwd = dest.resolve()
+                        index = top = 0
+                        selected.clear()
+                        message = "Lokasi dibuka"
+                    else:
+                        message = "Lokasi tidak valid untuk ruang aktif"
+
+            elif key == ord(" "):
+                if current:
+                    p = str(current)
+                    if p in selected:
+                        selected.remove(p)
+                    else:
+                        selected.add(p)
+
+            elif key in (ord("c"), ord("x")):
+                valid = [p for p in targets if safe_path(p)]
+                if valid:
+                    clipboard = valid[:]
+                    cut_mode = key == ord("x")
+                    message = f"{len(clipboard)} item disiapkan"
+                else:
+                    message = "Tidak ada item valid"
+
+            elif key == ord("v"):
+                done = 0
+                for src in clipboard[:]:
+                    if not safe_path(src):
+                        continue
+                    dest = cwd / src.name
+
+                    if not inside(dest) or dest.is_symlink():
+                        message = "Tujuan tidak aman"
+                        continue
+                    if src.resolve() == dest.resolve():
+                        continue
+                    if dest.exists():
+                        message = f"{dest.name} sudah ada; tidak ditimpa"
+                        continue
+                    if src.is_dir() and inside(dest, src):
+                        message = "Tujuan berada di dalam sumber"
+                        continue
+
+                    if cut_mode:
+                        # Perpindahan lintas ruang: salin dahulu,
+                        # hapus sumber hanya setelah salinan berhasil.
+                        if src.stat().st_dev == cwd.stat().st_dev:
+                            shutil.move(str(src), str(dest))
+                        elif src.is_dir():
+                            shutil.copytree(src, dest)
+                            shutil.rmtree(src)
+                        else:
+                            shutil.copy2(src, dest)
+                            src.unlink()
+                    elif src.is_dir():
+                        shutil.copytree(src, dest)
+                    else:
+                        shutil.copy2(src, dest)
+                    done += 1
+
+                if cut_mode:
+                    clipboard = []
+                    cut_mode = False
+                selected.clear()
+                message = f"Berhasil: {done} item; file yang bentrok dilewati"
+
+            elif key == ord("e") and current and safe_path(current) and current.is_file():
+                external(stdscr, ["nano", str(current)])
+
+            elif key == ord("r") and current and safe_path(current) and current.is_file():
+                commands = {
+                    ".py": [sys.executable, str(current)],
+                    ".sh": ["bash", str(current)],
+                    ".bash": ["bash", str(current)],
+                    ".js": ["node", str(current)],
+                    ".mjs": ["node", str(current)],
+                    ".php": ["php", str(current)],
+                    ".rb": ["ruby", str(current)],
+                }
+                cmd = commands.get(current.suffix.lower())
+                if cmd:
+                    external(stdscr, cmd)
+                elif os.access(current, os.X_OK):
+                    external(stdscr, [str(current)])
+                else:
+                    message = "Format tidak dikenali"
+
+            elif key == ord("t"):
+                external(stdscr, [
+                    os.environ.get("SHELL", "/data/data/com.termux/files/usr/bin/bash")
+                ], cwd)
+
+            elif key == ord("n"):
+                name = ask(stdscr, "Nama folder baru: ")
+                if name and name not in (".", "..") and "/" not in name:
+                    (cwd/name).mkdir(exist_ok=False)
+                    message = "Folder dibuat"
+
+            elif key == ord("f"):
+                name = ask(stdscr, "Nama file baru: ")
+                if name and name not in (".", "..") and "/" not in name:
+                    (cwd/name).touch(exist_ok=False)
+                    message = "File dibuat"
+
+            elif key == ord("d"):
+                valid = [p for p in targets if safe_path(p)]
+                if not valid:
+                    message = "Pilih file/folder dulu"
+                elif confirm(stdscr, f"Hapus {len(valid)} item permanen?"):
+                    try:
+                        for p in valid:
+                            if not safe_path(p):
+                                continue
+                            if p.is_dir():
+                                shutil.rmtree(p)
+                            elif p.is_file():
+                                p.unlink()
+                        selected.clear()
+                        message = "Penghapusan selesai"
+                    except Exception as e:
+                        message = f"Gagal hapus: {e}"
+
+            elif key == ord("m"):
+                value = ask(stdscr, "Folder tujuan dalam ruang aktif: ")
+                if value:
+                    dest = Path(value).expanduser()
+                    if not dest.is_absolute():
+                        dest = cwd / dest
+                    if dest.is_dir() and inside(dest) and not dest.is_symlink():
+                        valid = [p for p in targets if safe_path(p)]
+                        if valid and confirm(stdscr, f"Pindah {len(valid)} item ke sini?"):
+                            for src in valid:
+                                target = dest / src.name
+                                if target.exists() or not inside(target):
+                                    continue
+                                if src.resolve() == target.resolve():
+                                    continue
+                                if src.is_dir() and inside(target, src):
+                                    continue
+                                shutil.move(str(src), str(target))
+                            selected.clear()
+                            message = "Pemindahan selesai; item bentrok dilewati"
+                    else:
+                        message = "Folder tujuan tidak valid"
+
+            elif key == ord("a"):
+                selected = {str(p) for p in files}
+                message = f"{len(selected)} item dipilih"
+
+        except Exception as e:
+            message = f"Error: {e}"
+
+if __name__ == "__main__":
+    curses.wrapper(main)
